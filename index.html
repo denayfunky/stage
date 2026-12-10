@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Event Rundown & Stage Timer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0b0e14;
+      color: #f1f5f9;
+    }
+    .font-mono-timer {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #111622;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2a3447;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4863;
+    }
+    @keyframes pulse-red {
+      0%, 100% { background-color: rgba(220, 38, 38, 0.15); border-color: rgba(239, 68, 68, 0.6); }
+      50% { background-color: rgba(220, 38, 38, 0.32); border-color: rgba(239, 68, 68, 1); }
+    }
+    .overtime-pulse {
+      animation: pulse-red 1.2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-blue-500 selection:text-white">
+
+  <!-- TOP HEADER -->
+  <header class="bg-[#111622] border-b border-slate-800 px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400">
+        <i data-lucide="timer" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h1 id="eventTitle" class="text-base lg:text-lg font-bold tracking-tight text-white">
+          Event Rundown & Timer
+        </h1>
+        <div class="flex items-center gap-2 text-xs text-slate-400">
+          <span id="syncStatusBadge" class="inline-flex items-center gap-1.5">
+            <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="syncStatusText">Mode Lokal (Belum terhubung ke Sheet)</span>
+          </span>
+          <span id="lastSyncTime" class="hidden sm:inline text-slate-500"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <!-- Toggle Suara Alarm -->
+      <button id="btnToggleSound" onclick="toggleSound()" title="Suara Alarm Selesai"
+        class="px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+        <i id="soundIcon" data-lucide="volume-2" class="w-4 h-4 text-emerald-400"></i>
+        <span class="hidden sm:inline" id="soundLabel">Alarm Aktif</span>
+      </button>
+
+      <!-- Tombol Sync Sekarang -->
+      <button id="btnSyncNow" onclick="fetchFromSheet(true)"
+        class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-semibold text-emerald-300 flex items-center gap-1.5 transition">
+        <i id="syncIcon" data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        <span>Sync Sheet</span>
+      </button>
+
+      <!-- Tombol Pengaturan URL Sheet -->
+      <button onclick="openConfigModal()"
+        class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white flex items-center gap-1.5 shadow-sm transition">
+        <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+        <span>Koneksi Sheet</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN 2-COLUMN WORKSPACE -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+
+    <!-- LEFT COLUMN: TIMER DISPLAY & CONTROLS (5 cols on lg) -->
+    <section class="lg:col-span-5 flex flex-col gap-4">
+      
+      <!-- Timer Card -->
+      <div id="timerCard" class="bg-[#131926] border border-slate-800 rounded-2xl p-5 lg:p-6 flex flex-col justify-between shadow-xl transition-colors">
+        
+        <!-- Active Session Header -->
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <span id="activeSessionBadge" class="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30 mb-1.5">
+              SESI 1 / 1
+            </span>
+            <h2 id="activeSessionTitle" class="text-xl lg:text-2xl font-bold text-white leading-snug">
+              Memuat Sesi...
+            </h2>
+            <p id="activeSessionSpeaker" class="text-sm text-slate-400 mt-0.5">
+              —
+            </p>
+          </div>
+          <span id="timerStatePill" class="px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider bg-slate-800 text-slate-400">
+            STANDBY
+          </span>
+        </div>
+
+        <!-- Big Countdown Box -->
+        <div class="my-4 bg-[#0b0e14] border border-slate-800/90 rounded-xl p-5 flex flex-col items-center justify-center relative overflow-hidden">
+          <div id="countdownDisplay" class="font-mono-timer text-6xl sm:text-7xl xl:text-[84px] font-extrabold tracking-tight text-white leading-none select-none my-2">
+            05:00
+          </div>
+          <div id="overtimeSubtext" class="text-xs font-semibold uppercase tracking-widest text-slate-500 mt-1">
+            SISA WAKTU SESI
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden mt-5 p-0.5">
+            <div id="progressBar" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: 100%;"></div>
+          </div>
+        </div>
+
+        <!-- Active Technical Notes -->
+        <div class="bg-[#0f141f] border border-slate-800/80 rounded-xl p-3.5 mb-4">
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            <i data-lucide="clipboard-list" class="w-3.5 h-3.5 text-blue-400"></i>
+            <span>Catatan Teknis / Cue</span>
+          </div>
+          <p id="activeSessionNotes" class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            Tidak ada catatan teknis.
+          </p>
+        </div>
+
+        <!-- Transport Controls -->
+        <div class="grid grid-cols-5 gap-2 mb-3">
+          <button onclick="prevSession()" title="Sesi Sebelumnya"
+            class="py-3 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 flex items-center justify-center transition">
+            <i data-lucide="skip-back" class="w-5 h-5"></i>
+          </button>
+
+          <button id="btnPlayPause" onclick="toggleTimer()" title="Mulai / Jeda (Spasi)"
+            class="col-span-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition">
+            <i id="playPauseIcon" data-lucide="play" class="w-5 h-5 fill-current"></i>
+            <span id="playPauseText">MULAI</span>
+          </button>
+
+          <button onclick="resetTimer()" title="Reset Sesi Ini"
+            class="py-3 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 flex items-center justify-center transition">
+            <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+          </button>
+
+          <button onclick="nextSession()" title="Sesi Berikutnya"
+            class="py-3 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 flex items-center justify-center transition">
+            <i data-lucide="skip-forward" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- Time Adjustment (-1m / +1m) -->
+        <div class="grid grid-cols-4 gap-2 mb-5">
+          <button onclick="adjustTime(-60)" class="py-2 rounded-lg bg-slate-800/70 hover:bg-slate-700 border border-slate-700/70 text-xs font-mono-timer font-semibold text-slate-300 transition">
+            -1m
+          </button>
+          <button onclick="adjustTime(-30)" class="py-2 rounded-lg bg-slate-800/70 hover:bg-slate-700 border border-slate-700/70 text-xs font-mono-timer font-semibold text-slate-300 transition">
+            -30s
+          </button>
+          <button onclick="adjustTime(30)" class="py-2 rounded-lg bg-slate-800/70 hover:bg-slate-700 border border-slate-700/70 text-xs font-mono-timer font-semibold text-slate-300 transition">
+            +30s
+          </button>
+          <button onclick="adjustTime(60)" class="py-2 rounded-lg bg-slate-800/70 hover:bg-slate-700 border border-slate-700/70 text-xs font-mono-timer font-semibold text-slate-300 transition">
+            +1m
+          </button>
+        </div>
+
+        <!-- Real-Time Clocks Footer (Start | Time of Day | Finish) -->
+        <div class="grid grid-cols-3 gap-2 pt-4 border-t border-slate-800 text-center">
+          <div class="bg-[#0b0e14] rounded-lg p-2.5 border border-slate-800/70">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Mulai Sesi</div>
+            <div id="clockStart" class="font-mono-timer text-sm sm:text-base font-bold text-slate-300 mt-0.5">--:--:--</div>
+          </div>
+          <div class="bg-[#0b0e14] rounded-lg p-2.5 border border-slate-800/70">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-blue-400">Jam Sekarang</div>
+            <div id="clockNow" class="font-mono-timer text-sm sm:text-base font-bold text-white mt-0.5">--:--:--</div>
+          </div>
+          <div class="bg-[#0b0e14] rounded-lg p-2.5 border border-slate-800/70">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Estimasi Selesai</div>
+            <div id="clockFinish" class="font-mono-timer text-sm sm:text-base font-bold text-emerald-400 mt-0.5">--:--:--</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Keyboard Shortcut Info -->
+      <div class="bg-[#131926]/60 border border-slate-800/70 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+        <span>Pintasan Keyboard:</span>
+        <div class="flex flex-wrap items-center gap-3">
+          <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200 font-mono">Space</kbd> Start/Pause</span>
+          <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200 font-mono">R</kbd> Reset</span>
+          <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200 font-mono">← / →</kbd> Pindah Sesi</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: RUNDOWN AGENDA LIST (7 cols on lg) -->
+    <section class="lg:col-span-7 bg-[#131926] border border-slate-800 rounded-2xl flex flex-col shadow-xl overflow-hidden">
+      
+      <!-- Rundown Header -->
+      <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-[#161d2c]">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="list-ordered" class="w-5 h-5 text-blue-400"></i>
+          <h2 class="font-bold text-base text-white">Daftar Rundown Acara</h2>
+          <span id="totalSessionsBadge" class="px-2 py-0.5 text-xs font-semibold rounded-full bg-slate-800 text-slate-300">
+            0 Sesi
+          </span>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-slate-400">
+          <span>Total Durasi: <strong id="totalDurationText" class="text-slate-200 font-mono-timer">00:00</strong></span>
+        </div>
+      </div>
+
+      <!-- Rundown Items Container -->
+      <div id="rundownList" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5 max-h-[68vh] lg:max-h-[calc(100vh-180px)]">
+        <!-- Item sesi akan dirender otomatis oleh JavaScript -->
+      </div>
+
+    </section>
+  </main>
+
+  <!-- MODAL KONFIGURASI GOOGLE SHEETS -->
+  <div id="configModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-[#131926] border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="table" class="w-5 h-5 text-emerald-400"></i>
+          <h3 class="font-bold text-base text-white">Koneksi Google Sheets (Apps Script)</h3>
+        </div>
+        <button onclick="closeConfigModal()" class="text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="py-4 space-y-4 text-sm">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            URL Web App Google Apps Script
+          </label>
+          <input id="inputScriptUrl" type="url" placeholder="https://script.google.com/macros/s/...../exec"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-[#0b0e14] border border-slate-700 focus:border-blue-500 focus:outline-none text-slate-100 text-xs font-mono" />
+          <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">
+            Tempel URL deployment Web App dari Apps Script Anda. Data jadwal akan ditarik otomatis dari tab <strong>Rundown</strong> dan <strong>Config</strong>.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+              Auto-Sync Interval
+            </label>
+            <select id="inputAutoSync" class="w-full px-3 py-2 rounded-xl bg-[#0b0e14] border border-slate-700 text-slate-200 text-xs focus:outline-none">
+              <option value="0">Manual saja</option>
+              <option value="15">Setiap 15 detik</option>
+              <option value="30" selected>Setiap 30 detik</option>
+              <option value="60">Setiap 1 menit</option>
+            </select>
+          </div>
+          <div class="flex flex-col justify-end">
+            <button onclick="loadDemoData()" class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-300 transition">
+              Muat Data Contoh Lokal
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
+        <button onclick="closeConfigModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">
+          Batal
+        </button>
+        <button onclick="saveConfigAndSync()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white flex items-center gap-1.5">
+          <i data-lucide="check" class="w-4 h-4"></i>
+          <span>Simpan & Sinkronkan</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // KONFIGURASI DEFAULT (Opsional: isi URL Apps Script di sini agar permanen)
+    // =========================================================================
+    const DEFAULT_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx8nxmITps4DjNupOaK0agh7U7nAMMtO91geVkKeGa2BMRTlnJ_4qM6hcaMCHAZbAr1/exec"; 
+
+    // Data cadangan jika belum terhubung ke Google Sheets
+    const FALLBACK_SESSIONS = [
+      { id: 1, no: 1, startTime: '09:00', durationMinutes: 5, title: 'Intro & Opening', speaker: 'Sam & Shaan', notes: 'Mic 1 & 2 | Light A' },
+      { id: 2, no: 2, startTime: '09:05', durationMinutes: 20, title: 'Keynote Presentation', speaker: 'Sam & Shaan', notes: 'Mic 1 & 2 | Lights 2 & 4 | Slide Deck A' },
+      { id: 3, no: 3, startTime: '09:25', durationMinutes: 5, title: 'Coffee Break', speaker: 'Floor Director', notes: 'Play BGM | Sajikan minuman di area foyer' },
+      { id: 4, no: 4, startTime: '09:30', durationMinutes: 15, title: 'Copywriting & Storytelling', speaker: 'Shaan Puri', notes: 'Mic 1 | Light 3 | Presentasi' },
+      { id: 5, no: 5, startTime: '09:45', durationMinutes: 15, title: 'Interviewing Guests', speaker: 'Shaan Puri & Tamu', notes: 'Mic 1 & 3 | Light 2 | Sofa set' }
+    ];
+
+    // State Aplikasi
+    let state = {
+      scriptUrl: localStorage.getItem('rundown_script_url') || DEFAULT_SCRIPT_URL,
+      autoSyncSeconds: parseInt(localStorage.getItem('rundown_autosync') || '30', 10),
+      eventName: 'MFM Conference (Preview)',
+      sessions: [...FALLBACK_SESSIONS],
+      currentIndex: 0,
+      remainingSeconds: 300,
+      totalSessionSeconds: 300,
+      isRunning: false,
+      sessionStartedAt: null,
+      soundEnabled: true,
+      alarmPlayedForCurrent: false,
+      timerInterval: null,
+      autoSyncInterval: null
+    };
+
+    // =========================================================================
+    // INISIALISASI
+    // =========================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      startRealtimeClock();
+      selectSession(0, false);
+      renderRundownList();
+
+      if (state.scriptUrl) {
+        fetchFromSheet(false);
+        setupAutoSync();
+      }
+    });
+
+    // =========================================================================
+    // KONEKSI GOOGLE SHEETS (JSONP + FETCH FALLBACK)
+    // =========================================================================
+    function fetchFromSheet(isManual = false) {
+      if (!state.scriptUrl) {
+        if (isManual) openConfigModal();
+        return;
+      }
+
+      setSyncStatus('syncing', 'Menyinkronkan...');
+      const syncIcon = document.getElementById('syncIcon');
+      if (syncIcon) syncIcon.classList.add('animate-spin');
+
+      // Menggunakan teknik JSONP agar 100% bebas masalah CORS di GitHub Pages / file lokal
+      const callbackName = 'rundownCallback_' + Date.now();
+      const script = document.createElement('script');
+      const separator = state.scriptUrl.includes('?') ? '&' : '?';
+      script.src = `${state.scriptUrl}${separator}callback=${callbackName}&t=${Date.now()}`;
+
+      let isCompleted = false;
+      const timeoutId = setTimeout(() => {
+        if (!isCompleted) {
+          cleanup();
+          setSyncStatus('error', 'Gagal terhubung (Timeout)');
+        }
+      }, 10000);
+
+      window[callbackName] = function(response) {
+        isCompleted = true;
+        clearTimeout(timeoutId);
+        cleanup();
+
+        if (response && response.status === 'success') {
+          applySheetData(response);
+          const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          setSyncStatus('connected', 'Terhubung ke Google Sheets', `Update: ${nowStr}`);
+        } else {
+          setSyncStatus('error', response?.message || 'Format data tidak valid');
+        }
+      };
+
+      script.onerror = function() {
+        isCompleted = true;
+        clearTimeout(timeoutId);
+        cleanup();
+        setSyncStatus('error', 'URL tidak dapat diakses');
+      };
+
+      function cleanup() {
+        if (syncIcon) syncIcon.classList.remove('animate-spin');
+        delete window[callbackName];
+        if (script.parentNode) script.parentNode.removeChild(script);
+      }
+
+      document.body.appendChild(script);
+    }
+
+    function applySheetData(data) {
+      if (data.config && data.config.eventName) {
+        state.eventName = data.config.eventName;
+        document.getElementById('eventTitle').textContent = state.eventName;
+        document.title = state.eventName + ' - Stage Timer';
+      }
+
+      if (Array.isArray(data.sessions) && data.sessions.length > 0) {
+        const previousActiveId = state.sessions[state.currentIndex]?.id;
+        state.sessions = data.sessions;
+
+        // Pertahankan posisi sesi aktif jika ID-nya masih ada
+        let newIndex = state.sessions.findIndex(s => s.id === previousActiveId);
+        if (newIndex === -1) newIndex = 0;
+
+        state.currentIndex = newIndex;
+        const active = state.sessions[state.currentIndex];
+
+        // Jika timer sedang berhenti, perbarui durasinya mengikuti spreadsheet
+        if (!state.isRunning) {
+          state.totalSessionSeconds = Math.round(active.durationMinutes * 60);
+          state.remainingSeconds = state.totalSessionSeconds;
+        }
+
+        updateActiveSessionUI();
+        updateTimerDisplay();
+        renderRundownList();
+      }
+    }
+
+    function setSyncStatus(type, text, subtext = '') {
+      const dot = document.getElementById('syncDot');
+      const statusText = document.getElementById('syncStatusText');
+      const lastSync = document.getElementById('lastSyncTime');
+
+      dot.className = 'w-2 h-2 rounded-full ';
+      if (type === 'connected') dot.className += 'bg-emerald-400';
+      else if (type === 'syncing') dot.className += 'bg-blue-400 animate-ping';
+      else if (type === 'error') dot.className += 'bg-red-500';
+      else dot.className += 'bg-amber-400';
+
+      statusText.textContent = text;
+      if (subtext) {
+        lastSync.textContent = `• ${subtext}`;
+        lastSync.classList.remove('hidden');
+      } else {
+        lastSync.classList.add('hidden');
+      }
+    }
+
+    function setupAutoSync() {
+      if (state.autoSyncInterval) clearInterval(state.autoSyncInterval);
+      if (state.scriptUrl && state.autoSyncSeconds > 0) {
+        state.autoSyncInterval = setInterval(() => {
+          fetchFromSheet(false);
+        }, state.autoSyncSeconds * 1000);
+      }
+    }
+
+    // =========================================================================
+    // KONTROL TIMER & SESI
+    // =========================================================================
+    function selectSession(index, autoStart = false) {
+      if (index < 0 || index >= state.sessions.length) return;
+
+      pauseTimer();
+      state.currentIndex = index;
+      const session = state.sessions[index];
+      state.totalSessionSeconds = Math.round(session.durationMinutes * 60);
+      state.remainingSeconds = state.totalSessionSeconds;
+      state.sessionStartedAt = null;
+      state.alarmPlayedForCurrent = false;
+
+      updateActiveSessionUI();
+      updateTimerDisplay();
+      renderRundownList();
+
+      if (autoStart) startTimer();
+    }
+
+    function toggleTimer() {
+      if (state.isRunning) pauseTimer();
+      else startTimer();
+    }
+
+    function startTimer() {
+      if (state.isRunning) return;
+      state.isRunning = true;
+      if (!state.sessionStartedAt) {
+        state.sessionStartedAt = new Date();
+      }
+
+      updatePlayPauseButton();
+      renderRundownList();
+
+      state.timerInterval = setInterval(() => {
+        state.remainingSeconds--;
+        updateTimerDisplay();
+
+        if (state.remainingSeconds === 0 && !state.alarmPlayedForCurrent) {
+          state.alarmPlayedForCurrent = true;
+          if (state.soundEnabled) playBeepAlarm();
+        }
+      }, 1000);
+    }
+
+    function pauseTimer() {
+      state.isRunning = false;
+      if (state.timerInterval) {
+        clearInterval(state.timerInterval);
+        state.timerInterval = null;
+      }
+      updatePlayPauseButton();
+      updateTimerDisplay();
+      renderRundownList();
+    }
+
+    function resetTimer() {
+      pauseTimer();
+      const session = state.sessions[state.currentIndex];
+      state.totalSessionSeconds = Math.round(session.durationMinutes * 60);
+      state.remainingSeconds = state.totalSessionSeconds;
+      state.sessionStartedAt = null;
+      state.alarmPlayedForCurrent = false;
+      updateTimerDisplay();
+    }
+
+    function prevSession() {
+      if (state.currentIndex > 0) {
+        selectSession(state.currentIndex - 1, false);
+      }
+    }
+
+    function nextSession() {
+      if (state.currentIndex < state.sessions.length - 1) {
+        selectSession(state.currentIndex + 1, false);
+      }
+    }
+
+    function adjustTime(deltaSeconds) {
+      state.remainingSeconds += deltaSeconds;
+      if (state.remainingSeconds > state.totalSessionSeconds) {
+        state.totalSessionSeconds = state.remainingSeconds;
+      }
+      if (state.remainingSeconds > 0) {
+        state.alarmPlayedForCurrent = false;
+      }
+      updateTimerDisplay();
+    }
+
+    // =========================================================================
+    // PEMBARUAN TAMPILAN (UI RENDERING)
+    // =========================================================================
+    function updateActiveSessionUI() {
+      const session = state.sessions[state.currentIndex];
+      if (!session) return;
+
+      document.getElementById('eventTitle').textContent = state.eventName;
+      document.getElementById('activeSessionBadge').textContent = `SESI ${state.currentIndex + 1} / ${state.sessions.length}`;
+      document.getElementById('activeSessionTitle').textContent = session.title;
+      document.getElementById('activeSessionSpeaker').textContent = session.speaker || 'Tanpa pembicara';
+      document.getElementById('activeSessionNotes').textContent = session.notes || 'Tidak ada catatan teknis.';
+    }
+
+    function updateTimerDisplay() {
+      const display = document.getElementById('countdownDisplay');
+      const progressBar = document.getElementById('progressBar');
+      const timerCard = document.getElementById('timerCard');
+      const overtimeSubtext = document.getElementById('overtimeSubtext');
+      const statePill = document.getElementById('timerStatePill');
+
+      const isOvertime = state.remainingSeconds < 0;
+      const absSeconds = Math.abs(state.remainingSeconds);
+
+      const hrs = Math.floor(absSeconds / 3600);
+      const mins = Math.floor((absSeconds % 3600) / 60);
+      const secs = absSeconds % 60;
+
+      let formatted = '';
+      if (hrs > 0) {
+        formatted = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      } else {
+        formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+
+      display.textContent = (isOvertime ? '-' : '') + formatted;
+
+      // Warna & Progres
+      const pct = state.totalSessionSeconds > 0
+        ? Math.max(0, Math.min(100, (state.remainingSeconds / state.totalSessionSeconds) * 100))
+        : 0;
+      progressBar.style.width = `${pct}%`;
+
+      timerCard.classList.remove('overtime-pulse');
+      display.classList.remove('text-white', 'text-amber-400', 'text-red-500');
+      progressBar.classList.remove('bg-emerald-500', 'bg-amber-400', 'bg-red-500');
+
+      if (isOvertime) {
+        display.classList.add('text-red-500');
+        progressBar.classList.add('bg-red-500');
+        progressBar.style.width = '100%';
+        overtimeSubtext.textContent = 'WAKTU HABIS (OVERTIME)';
+        overtimeSubtext.className = 'text-xs font-bold uppercase tracking-widest text-red-400 mt-1';
+        if (state.isRunning) timerCard.classList.add('overtime-pulse');
+      } else if (state.remainingSeconds <= 60 && state.totalSessionSeconds > 60) {
+        display.classList.add('text-amber-400');
+        progressBar.classList.add('bg-amber-400');
+        overtimeSubtext.textContent = 'KURANG DARI 1 MENIT';
+        overtimeSubtext.className = 'text-xs font-semibold uppercase tracking-widest text-amber-400 mt-1';
+      } else {
+        display.classList.add('text-white');
+        progressBar.classList.add('bg-emerald-500');
+        overtimeSubtext.textContent = 'SISA WAKTU SESI';
+        overtimeSubtext.className = 'text-xs font-semibold uppercase tracking-widest text-slate-500 mt-1';
+      }
+
+      // Status Pill
+      if (isOvertime && state.isRunning) {
+        statePill.textContent = 'OVERTIME';
+        statePill.className = 'px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider bg-red-500/20 text-red-400 border border-red-500/40';
+      } else if (state.isRunning) {
+        statePill.textContent = 'BERJALAN';
+        statePill.className = 'px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/40';
+      } else {
+        statePill.textContent = 'STANDBY';
+        statePill.className = 'px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider bg-slate-800 text-slate-400';
+      }
+
+      updateClocks();
+    }
+
+    function updatePlayPauseButton() {
+      const btn = document.getElementById('btnPlayPause');
+      const text = document.getElementById('playPauseText');
+
+      if (state.isRunning) {
+        btn.className = 'col-span-2 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-950/40 transition';
+        btn.innerHTML = `<i data-lucide="pause" class="w-5 h-5 fill-current"></i><span>JEDA</span>`;
+      } else {
+        btn.className = 'col-span-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition';
+        btn.innerHTML = `<i data-lucide="play" class="w-5 h-5 fill-current"></i><span>MULAI</span>`;
+      }
+      lucide.createIcons();
+    }
+
+    function startRealtimeClock() {
+      updateClocks();
+      setInterval(updateClocks, 1000);
+    }
+
+    function updateClocks() {
+      const now = new Date();
+      const formatTime = (d) => d.toLocaleTimeString('en-GB', { hour12: false });
+
+      document.getElementById('clockNow').textContent = formatTime(now);
+
+      // Start clock
+      if (state.sessionStartedAt) {
+        document.getElementById('clockStart').textContent = formatTime(state.sessionStartedAt);
+      } else {
+        const active = state.sessions[state.currentIndex];
+        document.getElementById('clockStart').textContent = active?.startTime ? `${active.startTime}:00` : formatTime(now);
+      }
+
+      // Finish estimation
+      const finishDate = new Date(now.getTime() + state.remainingSeconds * 1000);
+      document.getElementById('clockFinish').textContent = formatTime(finishDate);
+    }
+
+    function renderRundownList() {
+      const container = document.getElementById('rundownList');
+      container.innerHTML = '';
+
+      let totalMins = 0;
+      state.sessions.forEach((s) => totalMins += Number(s.durationMinutes || 0));
+
+      document.getElementById('totalSessionsBadge').textContent = `${state.sessions.length} Sesi`;
+      const totHrs = Math.floor(totalMins / 60);
+      const remMins = Math.round(totalMins % 60);
+      document.getElementById('totalDurationText').textContent = totHrs > 0
+        ? `${totHrs}j ${remMins}m`
+        : `${remMins} Menit`;
+
+      state.sessions.forEach((session, idx) => {
+        const isActive = idx === state.currentIndex;
+        const card = document.createElement('div');
+        card.className = isActive
+          ? 'rounded-xl p-3.5 bg-blue-600/20 border-2 border-blue-500 shadow-md transition-all cursor-pointer'
+          : 'rounded-xl p-3.5 bg-[#0f141f] hover:bg-[#161e2e] border border-slate-800/90 transition-all cursor-pointer';
+
+        card.onclick = () => selectSession(idx, false);
+
+        const durFormatted = `${String(Math.floor(session.durationMinutes)).padStart(2, '0')}:${String(Math.round((session.durationMinutes % 1) * 60)).padStart(2, '0')}`;
+
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-start gap-3 min-w-0">
+              <div class="flex flex-col items-center justify-center min-w-[54px] pt-0.5">
+                <span class="text-[11px] font-bold ${isActive ? 'text-blue-400' : 'text-slate-500'}">#${session.no || idx + 1}</span>
+                <span class="font-mono-timer text-xs font-semibold text-slate-300 mt-0.5">${session.startTime || '--:--'}</span>
+              </div>
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="font-bold text-sm sm:text-base ${isActive ? 'text-white' : 'text-slate-200'} truncate">
+                    ${escapeHtml(session.title)}
+                  </h3>
+                  ${isActive && state.isRunning ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">LIVE</span>' : ''}
+                </div>
+                ${session.speaker ? `<p class="text-xs font-medium ${isActive ? 'text-blue-200' : 'text-slate-400'} mt-0.5">${escapeHtml(session.speaker)}</p>` : ''}
+                ${session.notes ? `<p class="text-xs text-slate-500 mt-1 line-clamp-2">${escapeHtml(session.notes)}</p>` : ''}
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 shrink-0">
+              <span class="font-mono-timer text-xs sm:text-sm font-bold px-2.5 py-1 rounded-lg ${isActive ? 'bg-blue-500/30 text-blue-200' : 'bg-slate-800 text-slate-300'}">
+                ${durFormatted}
+              </span>
+              <button onclick="event.stopPropagation(); selectSession(${idx}, true)" title="Langsung Jalankan Sesi Ini"
+                class="w-9 h-9 rounded-lg ${isActive && state.isRunning ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30'} flex items-center justify-center transition">
+                <i data-lucide="${isActive && state.isRunning ? 'pause' : 'play'}" class="w-4 h-4 fill-current"></i>
+              </button>
+            </div>
+          </div>
+        `;
+
+        container.appendChild(card);
+      });
+
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // MODAL PENGATURAN & UTILITAS
+    // =========================================================================
+    function openConfigModal() {
+      document.getElementById('inputScriptUrl').value = state.scriptUrl;
+      document.getElementById('inputAutoSync').value = String(state.autoSyncSeconds);
+      const modal = document.getElementById('configModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeConfigModal() {
+      const modal = document.getElementById('configModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveConfigAndSync() {
+      const url = document.getElementById('inputScriptUrl').value.trim();
+      const autoSync = parseInt(document.getElementById('inputAutoSync').value, 10) || 0;
+
+      state.scriptUrl = url;
+      state.autoSyncSeconds = autoSync;
+
+      localStorage.setItem('rundown_script_url', url);
+      localStorage.setItem('rundown_autosync', String(autoSync));
+
+      closeConfigModal();
+
+      if (url) {
+        fetchFromSheet(true);
+        setupAutoSync();
+      } else {
+        setSyncStatus('local', 'Mode Lokal (Belum terhubung ke Sheet)');
+      }
+    }
+
+    function loadDemoData() {
+      state.scriptUrl = '';
+      localStorage.removeItem('rundown_script_url');
+      state.eventName = 'MFM Conference (Demo Lokal)';
+      state.sessions = [...FALLBACK_SESSIONS];
+      selectSession(0, false);
+      renderRundownList();
+      setSyncStatus('local', 'Mode Lokal (Data Contoh)');
+      closeConfigModal();
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      const icon = document.getElementById('soundIcon');
+      const label = document.getElementById('soundLabel');
+
+      if (state.soundEnabled) {
+        icon.setAttribute('data-lucide', 'volume-2');
+        icon.className = 'w-4 h-4 text-emerald-400';
+        label.textContent = 'Alarm Aktif';
+      } else {
+        icon.setAttribute('data-lucide', 'volume-x');
+        icon.className = 'w-4 h-4 text-slate-500';
+        label.textContent = 'Alarm Mati';
+      }
+      lucide.createIcons();
+    }
+
+    function playBeepAlarm() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const playTone = (freq, startTime, duration) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, startTime);
+          gain.gain.setValueAtTime(0.25, startTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(startTime);
+          osc.stop(startTime + duration);
+        };
+        const now = ctx.currentTime;
+        playTone(880, now, 0.18);
+        playTone(880, now + 0.25, 0.18);
+        playTone(1174.66, now + 0.5, 0.45);
+      } catch (e) {
+        console.warn('AudioContext tidak didukung:', e);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Keyboard Shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleTimer();
+      } else if (e.key === 'r' || e.key === 'R') {
+        resetTimer();
+      } else if (e.key === 'ArrowRight') {
+        nextSession();
+      } else if (e.key === 'ArrowLeft') {
+        prevSession();
+      }
+    });
+  </script>
+</body>
+</html>
